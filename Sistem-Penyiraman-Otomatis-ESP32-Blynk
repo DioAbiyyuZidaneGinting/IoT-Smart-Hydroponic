@@ -1,0 +1,99 @@
+
+#define BLYNK_TEMPLATE_ID "TMPL6-bD8gOs-"
+#define BLYNK_TEMPLATE_NAME "Sistem Penyiraman Otomatis"
+#define BLYNK_AUTH_TOKEN "aCnGkIKMlT3hMj8GobJ_7vpSHsSginbc"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+
+// WiFi Credentials
+char ssid[] = "Dio";
+char pass[] = "Dioabiyyu13";
+
+// Pin Konfigurasi
+#define soilPin 34     // GPIO34 untuk soil moisture
+#define relayPin 26    // GPIO26 untuk relay
+#define DHTPIN 32      // GPIO32 untuk DHT11
+#define DHTTYPE DHT11  // Tipe sensor DHT
+
+// Objek
+DHT dht(DHTPIN, DHTTYPE);
+LiquidCrystal_I2C lcd(0x27, 16, 2);  // Alamat I2C bisa 0x27 atau 0x3F
+
+// Variabel
+int soilMoisture = 0;
+int manualPump = 0;
+int soilPercent = 0;
+
+// Fungsi kontrol manual dari Blynk
+BLYNK_WRITE(V1) {
+  manualPump = param.asInt();
+  digitalWrite(relayPin, manualPump);
+}
+
+void setup() {
+  Serial.begin(115200);
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  pinMode(relayPin, OUTPUT);
+  digitalWrite(relayPin, LOW);
+
+  dht.begin();
+  Wire.begin(17, 16);  // SDA = GPIO17, SCL = GPIO16
+  lcd.init();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print("Sistem Ready");
+  delay(2000);
+  lcd.clear();
+}
+
+void loop() {
+  Blynk.run();
+
+  // Baca sensor kelembaban tanah
+  soilMoisture = analogRead(soilPin);  // 0 - 4095
+  soilPercent = map(soilMoisture, 4095, 0, 0, 100);  // Sesuaikan dengan sensor
+  soilPercent = constrain(soilPercent, 0, 100);
+  Blynk.virtualWrite(V0, soilPercent);
+
+  // Baca sensor suhu & kelembaban
+  float suhu = dht.readTemperature();
+  float kelembaban = dht.readHumidity();
+  Blynk.virtualWrite(V2, suhu);
+  Blynk.virtualWrite(V4, kelembaban);
+
+  // Logika penyiraman otomatis/manual
+  String statusPompa = "";
+  if (soilPercent < 50 && manualPump == 0) {
+    digitalWrite(relayPin, HIGH);
+    statusPompa = "ON";
+  } else if (manualPump == 0) {
+    digitalWrite(relayPin, LOW);
+    statusPompa = "OFF";
+  } else {
+    statusPompa = "MN";
+  }
+
+  Blynk.virtualWrite(V3, (statusPompa == "ON") ? 255 : 0); // LED di Blynk
+
+  // Tampilkan di LCD
+  lcd.setCursor(0, 0);
+  lcd.print("Soil:");
+  lcd.print(soilPercent);
+  lcd.print("% S:");
+  lcd.print(statusPompa);
+  lcd.print(" ");
+
+  lcd.setCursor(0, 1);
+  lcd.print("T:");
+  lcd.print(suhu, 0);
+  lcd.print("C H:");
+  lcd.print(kelembaban, 0);
+  lcd.print("% ");
+
+  delay(2000);
+}
